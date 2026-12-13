@@ -5,3 +5,4 @@ node_modules/
 scrub-map.json
 test-results/
 
+dist/
