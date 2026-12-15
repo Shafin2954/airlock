@@ -1,0 +1,14 @@
+{
+  "name": "airlock",
+  "description": "Airlock: local-first tools that keep secrets out of AI chats and agents.",
+  "owner": { "name": "Shafin Ahmed", "url": "https://github.com/Shafin2954" },
+  "plugins": [
+    {
+      "name": "airlock",
+      "source": "./",
+      "description": "Block secrets and hidden prompt-injection text before they reach Claude, and audit what your agents have already seen.",
+      "category": "security",
+      "tags": ["security", "secrets", "privacy"]
+    }
+  ]
+}

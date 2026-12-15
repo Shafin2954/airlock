@@ -7,7 +7,7 @@
 See what you've already told AI. Strip secrets before you paste. See your codebase in tokens. Open the JSONL file nothing else will.<br>
 Static pages, zero dependencies, and your data never leaves the browser tab.
 
-[**Open the tools →**](https://shafin2954.github.io/airlock/) &nbsp;·&nbsp; [Footprint](https://shafin2954.github.io/airlock/footprint/) &nbsp;·&nbsp; [Scrub](https://shafin2954.github.io/airlock/scrub/) &nbsp;·&nbsp; [Context Map](https://shafin2954.github.io/airlock/context-map/) &nbsp;·&nbsp; [JSONL Lens](https://shafin2954.github.io/airlock/jsonl-lens/) &nbsp;·&nbsp; [CLI & Claude Code hook](#scrub-cli)
+[**Open the tools →**](https://shafin2954.github.io/airlock/) &nbsp;·&nbsp; [Footprint](https://shafin2954.github.io/airlock/footprint/) &nbsp;·&nbsp; [Scrub](https://shafin2954.github.io/airlock/scrub/) &nbsp;·&nbsp; [Context Map](https://shafin2954.github.io/airlock/context-map/) &nbsp;·&nbsp; [JSONL Lens](https://shafin2954.github.io/airlock/jsonl-lens/) &nbsp;·&nbsp; [Claude Code plugin](#claude-code-plugin)
 
 [![CI](https://github.com/Shafin2954/airlock/actions/workflows/ci.yml/badge.svg)](https://github.com/Shafin2954/airlock/actions/workflows/ci.yml)
 ![dependencies: 0](https://img.shields.io/badge/dependencies-0-brightgreen)
@@ -79,6 +79,25 @@ How to get your export: **ChatGPT**: Settings → Data controls → Export data.
 - Handles a top-level JSON array as well, and flags lines that aren't valid JSON.
 
 Try it with the built-in sample: 20,000 synthetic API log lines, with a few leaked emails and bearer tokens for the scan to find.
+
+## Claude Code plugin
+
+One install gives Claude Code both halves of Airlock:
+
+```
+/plugin install airlock --marketplace Shafin2954/airlock
+```
+
+(On older Claude Code: `/plugin marketplace add Shafin2954/airlock`, then `/plugin install airlock@airlock`.)
+
+- **`/airlock:footprint`** scans every Claude Code transcript on your machine (`~/.claude/projects`) and Codex session (`~/.codex/sessions`), with no export and no upload. It covers what you typed, **the files the agent read** (that `.env` it opened while debugging) and **the commands it ran**, and tells you which keys to rotate. Values are always masked, including in what Claude sees. Try `/airlock:footprint --since 7d`.
+- **The Scrub hook is on automatically.** Prompts and tool calls (Bash, Write, Edit, WebFetch…) that contain a credential or hidden smuggled text are blocked before they leave your machine.
+
+No plugin? The same scan runs as a CLI: `npx -y -p github:Shafin2954/airlock footprint` (or `footprint --help` after `npm i -g github:Shafin2954/airlock`). Claude Code deletes transcripts older than 30 days by default (`cleanupPeriodDays`), so a scan covers about the last month.
+
+## Browser extension
+
+For claude.ai and chatgpt.com: a **paste guard** and **send guard** that stop secrets before they reach the chat, and **one-click history scan** that reads your conversations with your existing sign-in and opens a Footprint report, without exporting anything. See [extension/README.md](extension/README.md) to install it (developer mode until it's in the Chrome Web Store).
 
 ## Scrub CLI
 
@@ -167,7 +186,7 @@ tests/        unit tests and Playwright checks
 
 Ideas, roughly in order. PRs welcome.
 
-- [ ] Scrub as a browser extension that warns inside ChatGPT / Claude / Gemini text boxes
+- [x] Browser extension that warns inside ChatGPT / Claude text boxes and scans your history (Gemini next)
 - [ ] Exact tokenizers (optional download) for Context Map
 - [ ] Footprint: Gemini (Google Takeout) and Copilot exports
 - [ ] Agent-transcript view in JSONL Lens (Claude Code, Codex, OpenAI/Anthropic message formats)

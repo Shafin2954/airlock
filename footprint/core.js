@@ -210,6 +210,142 @@
     return convs;
   }
 
+  // ---------------------------------------------------------------- coding-agent transcripts
+  //
+  // Coding agents keep full transcripts on disk, so there is nothing to export. They also hold
+  // what the agent READ (tool output: .env files, configs, command output) and the commands it
+  // RAN, which is where most leaked secrets live. Those become role "tool" / kind "tool-output"
+  // and role "assistant" / kind "tool-call".
+
+  const toStr = (v) => (typeof v === "string" ? v : v == null ? "" : JSON.stringify(v));
+
+  function blockText(content) {
+    if (typeof content === "string") return content;
+    if (!Array.isArray(content)) return toStr(content);
+    return content
+      .map((b) => (typeof b === "string" ? b : b && typeof b.text === "string" ? b.text : ""))
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  function timeOf(t) {
+    if (t == null) return null;
+    const n = typeof t === "number" ? (t < 1e12 ? t * 1000 : t) : Date.parse(t);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function finishConv(c) {
+    c.messages.sort((a, b) => (a.time || 0) - (b.time || 0));
+    const times = c.messages.map((m) => m.time).filter(Boolean);
+    c.created = c.created || (times.length ? Math.min(...times) : null);
+    c.updated = times.length ? Math.max(...times) : c.created;
+    if (!c.title) {
+      const first = c.messages.find((m) => m.role === "user" && m.kind === "message");
+      c.title = first ? first.text.replace(/\s+/g, " ").trim().slice(0, 80) : "Untitled session";
+    }
+    return c;
+  }
+
+  // Claude Code: ~/.claude/projects/<encoded-cwd>/<session>.jsonl, one event per line.
+  function parseClaudeCode(lines, name) {
+    const byId = new Map();
+    const conv = (id) => {
+      let c = byId.get(id);
+      if (!c) byId.set(id, (c = { id, title: "", source: "claude-code", url: null, project: null, created: null, updated: null, messages: [] }));
+      return c;
+    };
+    for (const o of lines) {
+      if (!o || typeof o !== "object") continue;
+      const id = o.sessionId || o.session_id || name || "session";
+      if (o.type === "ai-title" && o.aiTitle) conv(id).title = String(o.aiTitle);
+      if (o.type === "summary" && o.summary && !conv(id).title) conv(id).title = String(o.summary);
+      if ((o.type !== "user" && o.type !== "assistant") || !o.message) continue;
+      const c = conv(id);
+      if (o.cwd && !c.project) c.project = o.cwd;
+      const time = timeOf(o.timestamp);
+      const content = o.message.content;
+      if (o.type === "user") {
+        if (typeof content === "string") {
+          if (content.trim()) c.messages.push({ role: "user", text: content, time, kind: o.isMeta || o.isCompactSummary ? "context" : "message" });
+          continue;
+        }
+        for (const b of content || []) {
+          if (!b || typeof b !== "object") continue;
+          if (b.type === "text" && b.text && b.text.trim()) c.messages.push({ role: "user", text: b.text, time, kind: o.isMeta ? "context" : "message" });
+          else if (b.type === "tool_result") {
+            const t = blockText(b.content);
+            if (t.trim()) c.messages.push({ role: "tool", text: t, time, kind: "tool-output" });
+          }
+        }
+      } else {
+        for (const b of Array.isArray(content) ? content : [{ type: "text", text: toStr(content) }]) {
+          if (!b || typeof b !== "object") continue;
+          if (b.type === "text" && b.text && b.text.trim()) c.messages.push({ role: "assistant", text: b.text, time, kind: "message" });
+          else if (b.type === "tool_use") {
+            const input = b.input || {};
+            const t = typeof input.command === "string" ? input.command : toStr(input);
+            if (t.trim()) c.messages.push({ role: "assistant", text: t, time, kind: "tool-call", name: b.name || "tool" });
+          }
+        }
+      }
+    }
+    return [...byId.values()].filter((c) => c.messages.length).map(finishConv);
+  }
+
+  // OpenAI Codex CLI: ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl. Newer files wrap items as
+  // { type: "response_item", payload: {...} }; older ones write the items directly.
+  function parseCodex(lines, name) {
+    const c = { id: name || "codex-session", title: "", source: "codex", url: null, project: null, created: null, updated: null, messages: [] };
+    for (const o of lines) {
+      if (!o || typeof o !== "object") continue;
+      const time = timeOf(o.timestamp);
+      if (o.type === "session_meta" && o.payload) {
+        if (o.payload.id) c.id = String(o.payload.id);
+        if (o.payload.cwd) c.project = o.payload.cwd;
+        c.created = timeOf(o.payload.timestamp) || time;
+        continue;
+      }
+      if (!o.type && o.id && o.timestamp && !o.payload) {
+        c.id = String(o.id);
+        c.created = time;
+        continue;
+      }
+      const it = o.type === "response_item" ? o.payload : o.payload ? null : o;
+      if (!it || typeof it !== "object") continue;
+      if (it.type === "message") {
+        const role = it.role === "user" ? "user" : it.role === "assistant" ? "assistant" : "system";
+        const t = blockText(it.content);
+        if (!t.trim()) continue;
+        // Codex injects AGENTS.md and environment context as "user" messages.
+        const injected = role === "user" && /^\s*<(environment_context|user_instructions)>/.test(t);
+        c.messages.push({ role: injected ? "user" : role, text: t, time, kind: injected || role === "system" ? "context" : "message" });
+      } else if (it.type === "function_call" || it.type === "local_shell_call" || it.type === "custom_tool_call") {
+        let args = it.arguments != null ? it.arguments : it.input != null ? it.input : it.action;
+        if (typeof args === "string") {
+          try {
+            args = JSON.parse(args);
+          } catch {}
+        }
+        let t = args && typeof args === "object" && args.command != null ? args.command : args;
+        if (Array.isArray(t)) t = t.join(" ");
+        t = toStr(t);
+        if (t.trim()) c.messages.push({ role: "assistant", text: t, time, kind: "tool-call", name: it.name || it.type });
+      } else if (it.type === "function_call_output" || it.type === "custom_tool_call_output" || it.type === "local_shell_call_output") {
+        let out = it.output;
+        if (out && typeof out === "object" && typeof out.content === "string") out = out.content;
+        if (typeof out === "string") {
+          try {
+            const p = JSON.parse(out);
+            if (p && typeof p.output === "string") out = p.output;
+          } catch {}
+        }
+        const t = toStr(out);
+        if (t.trim()) c.messages.push({ role: "tool", text: t, time, kind: "tool-output" });
+      }
+    }
+    return c.messages.length ? [finishConv(c)] : [];
+  }
+
   // Unknown shape: every string becomes a "user" message, grouped per top-level item.
   function parseGeneric(data, name) {
     const items = Array.isArray(data) ? data : [data];
@@ -229,6 +365,10 @@
   function shapeOf(data) {
     const first = Array.isArray(data) ? data.find((x) => x && typeof x === "object") : null;
     if (!first) return "generic";
+    const head = data.slice(0, 200).filter((x) => x && typeof x === "object");
+    if (head.some((x) => (x.sessionId || x.session_id) && (x.type === "user" || x.type === "assistant") && x.message)) return "claude-code";
+    if (head.some((x) => x.type === "session_meta" || (x.type === "response_item" && x.payload))) return "codex";
+    if (head.some((x) => x.type === "message" && x.role && Array.isArray(x.content) && x.content.some((b) => b && /^(input|output)_text$/.test(b.type)))) return "codex";
     if (first.mapping) return "chatgpt";
     if (Array.isArray(first.chat_messages)) return "claude";
     if (Array.isArray(first.docs) || "prompt_template" in first) return "claude-projects";
@@ -257,6 +397,8 @@
     if (shape === "chatgpt") return { source: "chatgpt", conversations: parseChatGPT(data) };
     if (shape === "claude") return { source: "claude", conversations: parseClaude(data) };
     if (shape === "claude-projects") return { source: "claude", conversations: parseClaudeProjects(data) };
+    if (shape === "claude-code") return { source: "claude-code", conversations: parseClaudeCode(data, name) };
+    if (shape === "codex") return { source: "codex", conversations: parseCodex(data, name) };
     return { source: "generic", conversations: parseGeneric(data, name) };
   }
 
@@ -379,7 +521,10 @@
   // conversations: normalised list. opts.includeAssistant: also scan AI replies.
   // onProgress(done, total) is called periodically; analyze yields to the event loop between batches.
   async function analyze(conversations, opts) {
-    const o = Object.assign({ includeAssistant: false, onProgress: null }, opts || {});
+    // includeTools: also scan what a coding agent read (tool output) and ran (tool calls).
+    const o = Object.assign({ includeAssistant: false, includeTools: true, onProgress: null }, opts || {});
+    const scanned = (m) =>
+      m.role === "user" || (o.includeTools && (m.role === "tool" || m.kind === "tool-call")) || (o.includeAssistant && m.role === "assistant");
     const values = new Map(); // value -> { kind, ruleId, label, preview, count, convs:Set }
     const topicTotals = Object.fromEntries(TOPICS.map((t) => [t.id, { id: t.id, label: t.label, count: 0, convs: new Set() }]));
     const convReports = [];
@@ -393,20 +538,20 @@
       for (let i = 0; i < c.messages.length; i++) {
         const m = c.messages[i];
         if (m.role === "user") userMessages++;
-        if (m.role !== "user" && !(o.includeAssistant && m.role === "assistant")) continue;
+        if (!scanned(m)) continue;
         scannedChars += m.text.length;
         const found = S.scan(m.text, SCRUB_OPTS);
         const { masked, spans } = maskMessage(m.text, found);
         found.forEach((f, k) => {
           const preview = S.preview(f);
-          hits.push({ kind: f.kind, ruleId: f.ruleId, label: f.label, preview, msg: i, role: m.role, snippet: excerpt(masked, spans[k][0], spans[k][1]) });
+          hits.push({ kind: f.kind, ruleId: f.ruleId, label: f.label, preview, msg: i, role: m.role, where: m.kind, snippet: excerpt(masked, spans[k][0], spans[k][1]) });
           const key = f.kind + "\u0000" + f.value;
           let v = values.get(key);
           if (!v) values.set(key, (v = { kind: f.kind, ruleId: f.ruleId, label: f.label, preview, count: 0, convs: new Set() }));
           v.count++;
           v.convs.add(c.id || c.title);
         });
-        if (m.role === "user") {
+        if (m.role === "user" && m.kind !== "context") {
           // topics run on the masked text, so their excerpts can't reveal a secret either
           for (const t of topicHits(masked, m.kind !== "message")) {
             hits.push({ kind: "topic", ruleId: t.topic, label: t.label, preview: t.term, msg: i, role: m.role, snippet: t.snippet });
@@ -425,6 +570,7 @@
         title: c.title,
         url: c.url,
         source: c.source,
+        project: c.project || null,
         created: c.created,
         updated: c.updated,
         messages: c.messages.length,
@@ -467,7 +613,31 @@
   // Returns a deep copy of the original export JSON with secrets, identifiers and hidden text
   // replaced by Scrub placeholders (consistent across the whole file), plus the restore vault.
   function redactExport(jsonText) {
-    const data = JSON.parse(jsonText.replace(/^﻿/, ""));
+    const src = jsonText.replace(/^﻿/, "");
+    let data;
+    try {
+      data = JSON.parse(src);
+    } catch {
+      // JSON Lines (agent transcripts): redact every string on every line, one shared vault
+      const vault = S.createVault();
+      const red = (v) => (typeof v === "string" ? S.redact(v, SCRUB_OPTS, vault).text : v);
+      const walk = (v) => {
+        if (Array.isArray(v)) v.forEach((x, i) => (typeof x === "string" ? (v[i] = red(x)) : walk(x)));
+        else if (v && typeof v === "object") for (const k of Object.keys(v)) typeof v[k] === "string" ? (v[k] = red(v[k])) : walk(v[k]);
+      };
+      const out = src.split(/\r?\n/).map((l) => {
+        if (!l.trim()) return l;
+        try {
+          const o = JSON.parse(l);
+          if (typeof o === "string") return JSON.stringify(red(o));
+          walk(o);
+          return JSON.stringify(o);
+        } catch {
+          return red(l);
+        }
+      });
+      return { json: out.join("\n"), vault };
+    }
     const vault = S.createVault();
     const red = (s) => (typeof s === "string" && s ? S.redact(s, SCRUB_OPTS, vault).text : s);
     const shape = shapeOf(data);
@@ -504,5 +674,5 @@
     return { json: JSON.stringify(data), vault };
   }
 
-  return { load, listZip, readEntryText, isZip, parseJSONText, parseChatGPT, parseClaude, parseClaudeProjects, analyze, topicHits, redactExport, TOPICS };
+  return { load, listZip, readEntryText, isZip, parseJSONText, parseChatGPT, parseClaude, parseClaudeProjects, parseClaudeCode, parseCodex, analyze, topicHits, redactExport, TOPICS };
 });

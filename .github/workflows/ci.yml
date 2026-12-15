@@ -21,7 +21,8 @@ jobs:
       - run: npm test
 
   browser:
-    runs-on: ubuntu-latest
+    # Playwright 1.56 has no browser builds for ubuntu-latest (26.04) yet; pin a supported image.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,4 +31,5 @@ jobs:
       - run: npm install --no-save playwright@1.56.1
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
+      - run: npm run e2e:extension
 

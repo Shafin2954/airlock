@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Airlock report</title>
+<link rel="stylesheet" href="lib/airlock.css">
+<style>
+  body { font-family: var(--sans); background: var(--bg); color: var(--ink); margin: 0; }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 28px 0 10px; }
+  .sub { color: var(--ink-2); margin: 0 0 18px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); }
+  .tile b { display: block; font-size: 28px; line-height: 1.1; }
+  .tile span { color: var(--ink-2); font-size: 13px; }
+  .tile.bad b { color: var(--secret); }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  th, td { text-align: left; padding: 9px 12px; border-top: 1px solid var(--line); vertical-align: top; font-size: 14px; }
+  th { background: var(--panel-2); border-top: 0; font-weight: 600; font-size: 13px; color: var(--ink-2); }
+  code { font-family: var(--mono); font-size: 12.5px; background: var(--panel-2); padding: 1px 6px; border-radius: 5px; }
+  .chip { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; margin: 0 4px 2px 0; }
+  .chip.secret { background: var(--secret-soft); color: var(--secret); }
+  .chip.pii { background: var(--pii-soft); color: var(--pii); }
+  .chip.hidden { background: var(--warn-soft); color: var(--warn); }
+  .snip { color: var(--ink-2); font-size: 12.5px; margin-top: 4px; font-family: var(--mono); }
+  .note { background: var(--warn-soft); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; margin: 14px 0; }
+  a { color: var(--accent); }
+  button { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); cursor: pointer; }
+  footer { margin-top: 30px; color: var(--ink-3); font-size: 13px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<main id="app"><p>Loading report…</p></main>
+<script src="report.js"></script>
+</body>
+</html>

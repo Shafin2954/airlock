@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Airlock</title>
+<link rel="stylesheet" href="lib/airlock.css">
+<style>
+  body { width: 320px; margin: 0; padding: 14px 16px; font-family: var(--sans); background: var(--bg); color: var(--ink); }
+  h1 { font-size: 16px; margin: 0 0 2px; }
+  p { margin: 6px 0; color: var(--ink-2); font-size: 13px; }
+  label { display: flex; gap: 8px; align-items: center; font-size: 13.5px; margin: 6px 0; }
+  button { width: 100%; margin-top: 10px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  .secondary { background: transparent; color: var(--ink); border-color: var(--line-2); font-weight: 400; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+  #status { min-height: 1.2em; }
+</style>
+</head>
+<body>
+  <h1>Airlock</h1>
+  <p>Keeps secrets out of Claude and ChatGPT. Everything runs in your browser.</p>
+  <label><input type="checkbox" id="pasteGuard"> Warn before pasting a secret</label>
+  <label><input type="checkbox" id="sendGuard"> Warn before sending a secret</label>
+  <hr>
+  <p id="status">Checking this tab…</p>
+  <button id="scan" disabled>Scan my history</button>
+  <button id="last" class="secondary">Open last report</button>
+  <script src="popup.js"></script>
+</body>
+</html>

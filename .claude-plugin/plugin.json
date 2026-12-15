@@ -1,0 +1,10 @@
+{
+  "name": "airlock",
+  "version": "0.2.0",
+  "description": "Keep secrets out of your AI agent: block prompts and tool calls that contain credentials or hidden prompt-injection text, and /airlock:footprint to see every secret Claude Code and Codex have already seen on this machine. Runs locally, no network.",
+  "author": { "name": "Shafin Ahmed", "url": "https://github.com/Shafin2954" },
+  "homepage": "https://shafin2954.github.io/airlock/",
+  "repository": "https://github.com/Shafin2954/airlock",
+  "license": "MIT",
+  "keywords": ["security", "secrets", "privacy", "redaction", "prompt-injection", "hooks"]
+}
